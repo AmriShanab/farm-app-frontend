@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useMemo } from 'react';
 
 const ToastContext = createContext(null);
 let idCounter = 1;
@@ -16,9 +16,12 @@ export function ToastProvider({ children }) {
   }, []);
 
   const remove = useCallback((id) => setToasts((t) => t.filter(x => x.id !== id)), []);
+  // Stable value: consumers must not re-render (or re-run effects) just
+  // because the toast list changed.
+  const value = useMemo(() => ({ show, remove }), [show, remove]);
 
   return (
-    <ToastContext.Provider value={{ show, remove }}>
+    <ToastContext.Provider value={value}>
       {children}
       <div style={{ position: 'fixed', top: 20, right: 20, zIndex: 9999, display: 'flex', flexDirection: 'column', gap: 10 }}>
         {toasts.map(t => (
@@ -35,12 +38,16 @@ export function ToastProvider({ children }) {
 
 export function useToast() {
   const ctx = useContext(ToastContext);
-  if (!ctx) throw new Error('useToast must be used within a ToastProvider');
-  const { show } = ctx;
-  return {
+  const show = ctx?.show;
+  // Memoised so the returned object keeps the same identity across renders —
+  // pages list `toast` in effect deps, and a fresh object every render made
+  // those effects re-run forever (endless API calls, selections reset).
+  const api = useMemo(() => ({
     success: (msg, opts) => show(msg, { type: 'success', ...(opts || {}) }),
     error: (msg, opts) => show(msg, { type: 'error', ...(opts || {}) }),
     warn: (msg, opts) => show(msg, { type: 'warn', ...(opts || {}) }),
     info: (msg, opts) => show(msg, { type: 'info', ...(opts || {}) }),
-  };
+  }), [show]);
+  if (!ctx) throw new Error('useToast must be used within a ToastProvider');
+  return api;
 }
