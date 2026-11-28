@@ -1270,7 +1270,7 @@ export const createPoultryMedicine = async (data) => {
     headers: getHeaders(),
     body: JSON.stringify(data),
   });
-  if (!response.ok) throw new Error("Failed to record medicine");
+  if (!response.ok) throw new Error(await parseApiError(response, "Failed to record medicine"));
   return unwrapApiData(await response.json()) || {};
 };
 
@@ -1280,7 +1280,7 @@ export const updatePoultryMedicine = async (id, data) => {
     headers: getHeaders(),
     body: JSON.stringify(data),
   });
-  if (!response.ok) throw new Error("Failed to update medicine");
+  if (!response.ok) throw new Error(await parseApiError(response, "Failed to update medicine"));
   return unwrapApiData(await response.json()) || {};
 };
 
@@ -1289,7 +1289,7 @@ export const deletePoultryMedicine = async (id) => {
     method: "DELETE",
     headers: getHeaders(),
   });
-  if (!response.ok) throw new Error("Failed to delete medicine record");
+  if (!response.ok) throw new Error(await parseApiError(response, "Failed to delete medicine record"));
   return true;
 };
 
@@ -1528,7 +1528,7 @@ export const createFertilizer = async (data) => {
     headers: getHeaders(),
     body: JSON.stringify(data),
   });
-  if (!response.ok) throw new Error("Failed to record fertilizer application");
+  if (!response.ok) throw new Error(await parseApiError(response, "Failed to record fertilizer usage"));
   return unwrapApiData(await response.json()) || {};
 };
 
@@ -1538,7 +1538,7 @@ export const updateFertilizer = async (id, data) => {
     headers: getHeaders(),
     body: JSON.stringify(data),
   });
-  if (!response.ok) throw new Error("Failed to update fertilizer application");
+  if (!response.ok) throw new Error(await parseApiError(response, "Failed to update fertilizer usage"));
   return unwrapApiData(await response.json()) || {};
 };
 
@@ -1547,7 +1547,48 @@ export const deleteFertilizer = async (id) => {
     method: "DELETE",
     headers: getHeaders(),
   });
-  if (!response.ok) throw new Error("Failed to delete fertilizer record");
+  if (!response.ok) throw new Error(await parseApiError(response, "Failed to delete fertilizer record"));
+  return true;
+};
+
+// Shared estate-wide fertilizer stock: purchases in, usage (per farm) out.
+export const getFertilizerStock = async () => {
+  const response = await fetch(`${BASE_URL}/fertilizer/stock`, { headers: getHeaders() });
+  return unwrapApiData(await response.json()) || [];
+};
+
+export const getFertilizerPurchases = async (year) => {
+  const url = year ? `${BASE_URL}/fertilizer/purchases?year=${year}` : `${BASE_URL}/fertilizer/purchases`;
+  const response = await fetch(url, { headers: getHeaders() });
+  return unwrapApiData(await response.json()) || [];
+};
+
+export const createFertilizerPurchase = async (data) => {
+  const response = await fetch(`${BASE_URL}/fertilizer/purchases`, {
+    method: "POST",
+    headers: getHeaders(),
+    body: JSON.stringify(data),
+  });
+  if (!response.ok) throw new Error(await parseApiError(response, "Failed to record fertilizer purchase"));
+  return unwrapApiData(await response.json()) || {};
+};
+
+export const updateFertilizerPurchase = async (id, data) => {
+  const response = await fetch(`${BASE_URL}/fertilizer/purchases/${id}`, {
+    method: "PUT",
+    headers: getHeaders(),
+    body: JSON.stringify(data),
+  });
+  if (!response.ok) throw new Error(await parseApiError(response, "Failed to update fertilizer purchase"));
+  return unwrapApiData(await response.json()) || {};
+};
+
+export const deleteFertilizerPurchase = async (id) => {
+  const response = await fetch(`${BASE_URL}/fertilizer/purchases/${id}`, {
+    method: "DELETE",
+    headers: getHeaders(),
+  });
+  if (!response.ok) throw new Error(await parseApiError(response, "Failed to delete fertilizer purchase"));
   return true;
 };
 

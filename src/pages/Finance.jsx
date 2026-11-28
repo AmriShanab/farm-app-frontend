@@ -397,8 +397,8 @@ function OwnerFinancialsTab({
 
               {/* Form Content */}
               <div className="space-y-4">
-                {/* Row 1: DATE | REF NO | CATEGORY */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {/* Row 1: DATE | ACC NO | REF NO | CATEGORY */}
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                   <div>
                     <label className="block text-[10px] font-black text-gray-505 uppercase tracking-wider mb-1">
                       Date
@@ -423,6 +423,21 @@ function OwnerFinancialsTab({
                       value={newRow.accountNo}
                       onChange={(e) =>
                         setNewRow({ ...newRow, accountNo: e.target.value })
+                      }
+                      className="w-full p-2 text-xs border border-gray-300 rounded-lg outline-none focus:border-green-600 font-bold"
+                      disabled={isSaving}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-black text-gray-505 uppercase tracking-wider mb-1">
+                      Ref No
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. G5-12-001FUX"
+                      value={newRow.referenceNo}
+                      onChange={(e) =>
+                        setNewRow({ ...newRow, referenceNo: e.target.value })
                       }
                       className="w-full p-2 text-xs border border-gray-300 rounded-lg outline-none focus:border-green-600 font-bold"
                       disabled={isSaving}

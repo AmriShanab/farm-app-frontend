@@ -10,6 +10,89 @@ import {
 import { useToast } from "../../components/ToastProvider";
 import UsagePanel from "./UsagePanel";
 
+const MEASURE_UNITS = [
+  { value: "ml", label: "ml (liquid)" },
+  { value: "g", label: "g (powder)" },
+  { value: "pcs", label: "pcs" },
+];
+
+// "200", "187.5" — trims trailing zeros.
+const num = (n) => Number(n || 0).toLocaleString("en-LK", { maximumFractionDigits: 2 });
+
+// Packs x pack size + rate per pack. Stock and usage are tracked in the
+// measure unit (ml / g / pcs); a blank size on an old record = whole packs.
+function PackFields({ row, setRow, disabled, allowLegacy }) {
+  const packs = parseFloat(row.quantity) || 0;
+  const size = parseFloat(row.packSize) || 0;
+  const legacy = allowLegacy && !row.measureUnit;
+  return (
+    <>
+      <div className="flex items-center gap-1.5">
+        <input
+          type="number"
+          min="0"
+          placeholder="Packs"
+          title="Number of packs / bottles"
+          value={row.quantity}
+          onChange={(e) => setRow({ ...row, quantity: e.target.value })}
+          className="w-1/4 p-2 text-xs border border-gray-300 rounded outline-none"
+          disabled={disabled}
+        />
+        <span className="text-xs font-bold text-gray-400">×</span>
+        <input
+          type="number"
+          min="0"
+          step="any"
+          placeholder={legacy ? "Size" : "e.g. 100"}
+          title="Size of one pack"
+          value={row.packSize}
+          onChange={(e) => setRow({ ...row, packSize: e.target.value })}
+          className="w-1/4 p-2 text-xs border border-gray-300 rounded outline-none"
+          disabled={disabled || legacy}
+        />
+        <select
+          value={row.measureUnit}
+          onChange={(e) => setRow({ ...row, measureUnit: e.target.value, packSize: e.target.value ? row.packSize : "" })}
+          className="flex-1 p-2 text-xs border border-gray-300 rounded outline-none bg-white"
+          disabled={disabled}
+        >
+          {allowLegacy && <option value="">whole packs (old)</option>}
+          {MEASURE_UNITS.map((u) => (
+            <option key={u.value} value={u.value}>{u.label}</option>
+          ))}
+        </select>
+      </div>
+      <input
+        type="number"
+        min="0"
+        placeholder="Rate per pack (Rs.)"
+        value={row.ratePerUnit}
+        onChange={(e) => setRow({ ...row, ratePerUnit: e.target.value })}
+        className="w-full p-2 text-xs border border-gray-300 rounded outline-none"
+        disabled={disabled}
+      />
+      {!legacy && packs > 0 && size > 0 && (
+        <p className="text-[10px] font-bold text-green-700">
+          = {num(packs * size)} {row.measureUnit} into stock
+        </p>
+      )}
+    </>
+  );
+}
+
+// Validates pack fields; returns an error message or null.
+const packError = (row, allowLegacy) => {
+  if (!row.medicineName || !row.quantity || !row.ratePerUnit) return "Please fill required fields.";
+  if (allowLegacy && !row.measureUnit) return null; // old whole-pack record
+  if (!(parseFloat(row.packSize) > 0)) return "Enter the size of one pack (e.g. 100 ml).";
+  return null;
+};
+
+const packPayload = (row) =>
+  row.measureUnit
+    ? { packSize: parseFloat(row.packSize), measureUnit: row.measureUnit }
+    : { packSize: null, measureUnit: null };
+
 const fmt = (n) =>
   Number(n || 0).toLocaleString("en-LK", {
     minimumFractionDigits: 2,
@@ -55,6 +138,8 @@ export default function PoultryMedicine() {
     date: new Date().toISOString().split("T")[0],
     medicineName: "",
     quantity: "",
+    packSize: "",
+    measureUnit: "ml",
     ratePerUnit: "",
     paidAmount: "",
     chequeNo: "",
@@ -62,8 +147,9 @@ export default function PoultryMedicine() {
   });
 
   const handleSave = async () => {
-    if (!newRow.medicineName || !newRow.quantity || !newRow.ratePerUnit) {
-      toast.error("Please fill required fields.");
+    const err = packError(newRow, false);
+    if (err) {
+      toast.error(err);
       return;
     }
     setIsSaving(true);
@@ -73,6 +159,7 @@ export default function PoultryMedicine() {
         batchId: parseInt(selectedBatchId),
         medicineName: newRow.medicineName,
         quantity: parseFloat(newRow.quantity),
+        ...packPayload(newRow),
         ratePerUnit: parseFloat(newRow.ratePerUnit),
         paidAmount: parseFloat(newRow.paidAmount || 0),
         chequeNo: newRow.chequeNo || "",
@@ -85,14 +172,16 @@ export default function PoultryMedicine() {
         date: new Date().toISOString().split("T")[0],
         medicineName: "",
         quantity: "",
+        packSize: "",
+        measureUnit: newRow.measureUnit,
         ratePerUnit: "",
         paidAmount: "",
         chequeNo: "",
         chequeDate: "",
       });
       toast.success("Medicine record saved.");
-    } catch {
-      toast.error("Failed to save medicine record.");
+    } catch (e) {
+      toast.error(e?.message || "Failed to save medicine record.");
     } finally {
       setIsSaving(false);
     }
@@ -116,6 +205,8 @@ export default function PoultryMedicine() {
       date: row.date,
       medicineName: row.medicine_name,
       quantity: row.quantity,
+      packSize: row.pack_size ?? "",
+      measureUnit: row.measure_unit ?? "",
       ratePerUnit: row.rate_per_unit,
       paidAmount: row.paid_amount,
       chequeNo: row.cheque_no || "",
@@ -124,15 +215,18 @@ export default function PoultryMedicine() {
   };
 
   const handleEditSave = async () => {
-    if (!editRow.medicineName || !editRow.quantity || !editRow.ratePerUnit) {
-      toast.error("Please fill required fields.");
+    const err = packError(editRow, true);
+    if (err) {
+      toast.error(err);
       return;
     }
     setIsSaving(true);
     try {
       const payload = {
+        date: editRow.date,
         medicineName: editRow.medicineName,
         quantity: parseFloat(editRow.quantity),
+        ...packPayload(editRow),
         ratePerUnit: parseFloat(editRow.ratePerUnit),
         paidAmount: parseFloat(editRow.paidAmount || 0),
         chequeNo: editRow.chequeNo || "",
@@ -143,8 +237,8 @@ export default function PoultryMedicine() {
       setEditingId(null);
       setEditRow({});
       toast.success("Medicine record updated.");
-    } catch {
-      toast.error("Failed to update medicine record.");
+    } catch (e) {
+      toast.error(e?.message || "Failed to update medicine record.");
     } finally {
       setIsSaving(false);
     }
@@ -260,24 +354,7 @@ export default function PoultryMedicine() {
                           className="w-full p-2 text-xs border border-gray-300 rounded outline-none"
                           disabled={isSaving}
                         />
-                        <div className="flex gap-2">
-                          <input
-                            type="number"
-                            placeholder="Qty"
-                            value={newRow.quantity}
-                            onChange={(e) => setNewRow({ ...newRow, quantity: e.target.value })}
-                            className="w-1/2 p-2 text-xs border border-gray-300 rounded outline-none"
-                            disabled={isSaving}
-                          />
-                          <input
-                            type="number"
-                            placeholder="Rate"
-                            value={newRow.ratePerUnit}
-                            onChange={(e) => setNewRow({ ...newRow, ratePerUnit: e.target.value })}
-                            className="w-1/2 p-2 text-xs border border-gray-300 rounded outline-none"
-                            disabled={isSaving}
-                          />
-                        </div>
+                        <PackFields row={newRow} setRow={setNewRow} disabled={isSaving} allowLegacy={false} />
                       </td>
                       <td className="p-3 text-right pt-5 font-bold text-gray-800">
                         Rs. {fmt((parseFloat(newRow.quantity) || 0) * (parseFloat(newRow.ratePerUnit) || 0))}
@@ -342,24 +419,7 @@ export default function PoultryMedicine() {
                               className="w-full p-2 text-xs border border-gray-300 rounded outline-none"
                               disabled={isSaving}
                             />
-                            <div className="flex gap-2">
-                              <input
-                                type="number"
-                                placeholder="Qty"
-                                value={editRow.quantity}
-                                onChange={(e) => setEditRow({ ...editRow, quantity: e.target.value })}
-                                className="w-1/2 p-2 text-xs border border-gray-300 rounded outline-none"
-                                disabled={isSaving}
-                              />
-                              <input
-                                type="number"
-                                placeholder="Rate"
-                                value={editRow.ratePerUnit}
-                                onChange={(e) => setEditRow({ ...editRow, ratePerUnit: e.target.value })}
-                                className="w-1/2 p-2 text-xs border border-gray-300 rounded outline-none"
-                                disabled={isSaving}
-                              />
-                            </div>
+                            <PackFields row={editRow} setRow={setEditRow} disabled={isSaving} allowLegacy />
                           </td>
                           <td className="p-3 text-right pt-5 font-bold text-gray-800">
                             Rs. {fmt((parseFloat(editRow.quantity) || 0) * (parseFloat(editRow.ratePerUnit) || 0))}
@@ -406,7 +466,16 @@ export default function PoultryMedicine() {
                         </td>
                         <td className="p-4">
                           <p className="font-bold text-gray-800">{row.medicine_name}</p>
-                          <p className="text-xs text-gray-500">{qty} units @ Rs. {fmt(rate)}</p>
+                          {row.measure_unit ? (
+                            <p className="text-xs text-gray-500">
+                              {num(qty)} × {num(row.pack_size)} {row.measure_unit} @ Rs. {fmt(rate)} / pack
+                              <span className="ml-1 font-bold text-green-700">
+                                ({num(qty * row.pack_size)} {row.measure_unit})
+                              </span>
+                            </p>
+                          ) : (
+                            <p className="text-xs text-gray-500">{num(qty)} pack{Number(qty) === 1 ? "" : "s"} @ Rs. {fmt(rate)}</p>
+                          )}
                         </td>
                         <td className="p-4 text-right">
                           <span className="font-black text-gray-900">Rs. {fmt(qty * rate)}</span>
@@ -446,7 +515,7 @@ export default function PoultryMedicine() {
                     <tr className="border-t-2 border-gray-200 bg-gray-50/80">
                       <td className="p-4 font-black text-gray-700 text-xs uppercase tracking-wider">Totals</td>
                       <td className="p-4 text-xs text-gray-700 font-bold">
-                        {data.reduce((sum, l) => sum + parseFloat(l.quantity || 0), 0)} units
+                        {data.length} purchase{data.length !== 1 ? "s" : ""}
                       </td>
                       <td className="p-4 text-right font-black text-gray-900">
                         Rs. {fmt(data.reduce((sum, l) => sum + (parseFloat(l.quantity || 0) * parseFloat(l.rate_per_unit || 0)), 0))}
