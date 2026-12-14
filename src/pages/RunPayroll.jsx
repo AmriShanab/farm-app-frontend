@@ -14,6 +14,7 @@ import {
   X,
   CalendarDays,
   Download,
+  RotateCcw,
 } from "lucide-react";
 import { useToast } from "../components/ToastProvider";
 import SignaturePad from "../components/SignaturePad";
@@ -29,6 +30,7 @@ import {
   getPayrollPreview,
   getPayrollRunDetails,
   savePayslipSignature,
+  undoPayrollPayment,
   updateManagerSalary,
 } from "../services/api";
 
@@ -99,6 +101,8 @@ export default function RunPayroll() {
 
   const [finalizedMap, setFinalizedMap] = useState({});
   const [individualSaving, setIndividualSaving] = useState({});
+  // Bumped after an undo so the preview + settled flags reload.
+  const [reloadKey, setReloadKey] = useState(0);
 
   const [breakdownEmp, setBreakdownEmp] = useState(null);
   const [sigSaving, setSigSaving] = useState(false);
@@ -367,7 +371,7 @@ export default function RunPayroll() {
     return () => {
       active = false;
     };
-  }, [startDate, endDate, payFrequency]);
+  }, [startDate, endDate, payFrequency, reloadKey]);
   useEffect(() => {
     let active = true;
     const loadEmployees = async () => {
@@ -536,6 +540,50 @@ export default function RunPayroll() {
       toast.success(`Payroll successfully secured for ${emp.name}.`);
     } catch {
       toast.error(`System error finalizing record for ${emp.name}.`);
+    } finally {
+      setIndividualSaving((prev) => ({ ...prev, [empIdStr]: false }));
+    }
+  };
+
+  // Undo a settled payment so a mistake can be fixed and the employee paid
+  // again. The backend hands back any advance it deducted and drops the slip.
+  const handleUndoPayment = async (emp) => {
+    const empIdStr = String(emp.employeeId || emp.empId || emp.id);
+    const ids = Array.isArray(emp.paidItemIds) ? emp.paidItemIds : [];
+    if (ids.length === 0) {
+      toast.error("Couldn't find this payment. Refresh the page and try again.");
+      return;
+    }
+    if (ids.length > 1) {
+      toast.error(
+        `This range covers ${ids.length} separate payments for ${emp.name} (${emp.paidFrom} to ${emp.paidTo}). Select one payment's exact dates to undo it.`,
+      );
+      return;
+    }
+    const period = emp.paidFrom && emp.paidTo ? `${emp.paidFrom} to ${emp.paidTo}` : `${startDate} to ${endDate}`;
+    const ok = window.confirm(
+      `Undo ${emp.name}'s salary payment for ${period} (net Rs. ${fmt(emp.netPay)})?\n\n` +
+        "Any advance it deducted goes back to unpaid, and the payslip (and its signature) is removed. " +
+        "You can then fix attendance or advances and pay again.",
+    );
+    if (!ok) return;
+    setIndividualSaving((prev) => ({ ...prev, [empIdStr]: true }));
+    try {
+      await undoPayrollPayment(ids[0]);
+      setFinalizedMap((prev) => {
+        const next = { ...prev };
+        delete next[empIdStr];
+        try {
+          sessionStorage.setItem(`finalized:${startDate}:${endDate}`, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+      toast.success(`Payment undone for ${emp.name}. You can now pay again.`);
+      setReloadKey((k) => k + 1);
+    } catch (e) {
+      toast.error(e?.message || "Failed to undo payment.");
     } finally {
       setIndividualSaving((prev) => ({ ...prev, [empIdStr]: false }));
     }
@@ -1059,6 +1107,14 @@ export default function RunPayroll() {
                                 className="px-3 py-1.5 text-xs font-bold text-gray-700 bg-white border border-gray-200 rounded-xl hover:bg-gray-50 shadow-sm flex items-center gap-1"
                               >
                                 <FileCheck size={12} /> Slip
+                              </button>
+                              <button
+                                onClick={() => handleUndoPayment(emp)}
+                                disabled={isItemSaving}
+                                title="Undo this payment to fix a mistake and pay again"
+                                className="px-3 py-1.5 text-xs font-bold text-red-600 bg-white border border-red-200 rounded-xl hover:bg-red-50 shadow-sm flex items-center gap-1 disabled:opacity-50"
+                              >
+                                <RotateCcw size={12} /> {isItemSaving ? "Undoing..." : "Undo"}
                               </button>
                             </div>
                           ) : (

@@ -659,7 +659,7 @@ export const updateAdvance = async (id, payload) => {
       headers: getHeaders(),
       body: JSON.stringify(payload),
     });
-    if (!response.ok) throw new Error("Failed to update advance");
+    if (!response.ok) throw new Error(await parseApiError(response, "Failed to update advance"));
     return unwrapApiData(await response.json()) || {};
   } catch (error) {
     console.error("API Error (updateAdvance):", error);
@@ -857,6 +857,17 @@ export const getPayrollRunDetails = async (id) => {
 };
 
 // Save (or clear with null/empty) a drawn employee signature on a payslip item.
+// Undo one settled salary payment: hands back the advances it deducted and
+// removes the payslip, so the employee can be paid again correctly.
+export const undoPayrollPayment = async (itemId) => {
+  const response = await fetch(`${BASE_URL}/hr/payroll/items/${itemId}`, {
+    method: "DELETE",
+    headers: getHeaders(),
+  });
+  if (!response.ok) throw new Error(await parseApiError(response, "Failed to undo payment"));
+  return unwrapApiData(await response.json()) || {};
+};
+
 export const savePayslipSignature = async (itemId, signature) => {
   const response = await fetch(`${BASE_URL}/hr/payroll/items/${itemId}/signature`, {
     method: "POST",
@@ -1202,7 +1213,7 @@ export const updatePoultryFeed = async (id, data) => {
     headers: getHeaders(),
     body: JSON.stringify(data),
   });
-  if (!response.ok) throw new Error("Failed to update feed");
+  if (!response.ok) throw new Error(await parseApiError(response, "Failed to update feed"));
   return unwrapApiData(await response.json()) || {};
 };
 
@@ -1211,7 +1222,7 @@ export const deletePoultryFeed = async (id) => {
     method: "DELETE",
     headers: getHeaders(),
   });
-  if (!response.ok) throw new Error("Failed to delete feed record");
+  if (!response.ok) throw new Error(await parseApiError(response, "Failed to delete feed record"));
   return true;
 };
 
@@ -1324,6 +1335,16 @@ export const createPoultryFeedUsage = async (data) => {
   return unwrapApiData(await response.json()) || {};
 };
 
+export const updatePoultryFeedUsage = async (id, data) => {
+  const response = await fetch(`${BASE_URL}/poultry/feed/usage/${id}`, {
+    method: "PUT",
+    headers: getHeaders(),
+    body: JSON.stringify(data),
+  });
+  if (!response.ok) throw new Error(await parseApiError(response, "Failed to update feed usage"));
+  return unwrapApiData(await response.json()) || {};
+};
+
 export const deletePoultryFeedUsage = async (id) => {
   const response = await fetch(`${BASE_URL}/poultry/feed/usage/${id}`, { method: "DELETE", headers: getHeaders() });
   if (!response.ok) throw new Error("Failed to delete feed usage record");
@@ -1347,6 +1368,16 @@ export const createPoultryMedicineUsage = async (data) => {
     body: JSON.stringify(data),
   });
   if (!response.ok) throw new Error(await parseApiError(response, "Failed to record medicine usage"));
+  return unwrapApiData(await response.json()) || {};
+};
+
+export const updatePoultryMedicineUsage = async (id, data) => {
+  const response = await fetch(`${BASE_URL}/poultry/medicine/usage/${id}`, {
+    method: "PUT",
+    headers: getHeaders(),
+    body: JSON.stringify(data),
+  });
+  if (!response.ok) throw new Error(await parseApiError(response, "Failed to update medicine usage"));
   return unwrapApiData(await response.json()) || {};
 };
 

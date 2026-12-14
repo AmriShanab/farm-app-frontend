@@ -193,8 +193,8 @@ export default function PoultryMedicine() {
         await deletePoultryMedicine(id);
         setData(data.filter((item) => item.id !== id));
         toast.success("Medicine record deleted.");
-      } catch {
-        toast.error("Delete failed.");
+      } catch (e) {
+        toast.error(e?.message || "Delete failed.");
       }
     }
   };

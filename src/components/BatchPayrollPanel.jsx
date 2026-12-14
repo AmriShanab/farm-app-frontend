@@ -10,12 +10,14 @@ import {
   FileCheck,
   X,
   Download,
+  RotateCcw,
 } from "lucide-react";
 import {
   getPoultryBatches,
   getBatchPayrollPreview,
   finalizeBatchPayroll,
   savePayslipSignature,
+  undoPayrollPayment,
 } from "../services/api";
 import { useToast } from "./ToastProvider";
 import SignaturePad from "./SignaturePad";
@@ -132,6 +134,27 @@ export default function BatchPayrollPanel() {
       setReloadTrigger((prev) => prev + 1);
     } catch (e) {
       toast.error(e.message || "Failed to run batch payroll.");
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  // Undo the worker's most recent batch payment (itemId is the latest one).
+  // Pay here is incremental, so after an undo "To Pay" grows back by it.
+  const doUndo = async (row) => {
+    const ok = window.confirm(
+      `Undo ${row.name}'s most recent payment for this batch?\n\n` +
+        `Paid so far: Rs. ${fmt(row.paidGross)}. Any advance that payment deducted goes back to unpaid, ` +
+        "and its payslip (and signature) is removed. You can then run payroll again.",
+    );
+    if (!ok) return;
+    setSavingId(row.empId);
+    try {
+      await undoPayrollPayment(row.itemId);
+      toast.success(`Last batch payment undone for ${row.name}.`);
+      setReloadTrigger((prev) => prev + 1);
+    } catch (e) {
+      toast.error(e?.message || "Failed to undo payment.");
     } finally {
       setSavingId(null);
     }
@@ -445,6 +468,17 @@ export default function BatchPayrollPanel() {
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-gray-700 bg-white border border-gray-200 hover:bg-gray-50"
                             >
                               <FileCheck size={13} /> Slip
+                            </button>
+                          )}
+                          {(row.paidGross || 0) > 0 && row.itemId && runnable && (
+                            <button
+                              type="button"
+                              disabled={savingId === row.empId}
+                              onClick={() => doUndo(row)}
+                              title="Undo the most recent payment to fix a mistake"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-red-600 bg-white border border-red-200 hover:bg-red-50 disabled:opacity-50"
+                            >
+                              <RotateCcw size={13} /> Undo last
                             </button>
                           )}
                         </div>

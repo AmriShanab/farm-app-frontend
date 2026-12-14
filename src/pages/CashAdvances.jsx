@@ -208,8 +208,8 @@ export default function CashAdvances() {
       
       toast.success('Advance updated successfully');
       setEditAdvance(null);
-    } catch {
-      toast.error('Failed to update advance');
+    } catch (e) {
+      toast.error(e?.message || 'Failed to update advance');
     } finally {
       setIsSaving(false);
     }

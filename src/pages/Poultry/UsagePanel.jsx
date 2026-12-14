@@ -1,13 +1,15 @@
-import { useState, useEffect, useCallback } from "react";
-import { Plus, Trash2, Loader2, Boxes, Undo2 } from "lucide-react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { Plus, Trash2, Loader2, Boxes, Undo2, Pencil, Check, X } from "lucide-react";
 import {
   getPoultryFeedStock,
   getPoultryFeedUsage,
   createPoultryFeedUsage,
+  updatePoultryFeedUsage,
   deletePoultryFeedUsage,
   getPoultryMedicineStock,
   getPoultryMedicineUsage,
   createPoultryMedicineUsage,
+  updatePoultryMedicineUsage,
   deletePoultryMedicineUsage,
 } from "../../services/api";
 import { useToast } from "../../components/ToastProvider";
@@ -44,6 +46,7 @@ export default function UsagePanel({ kind, batchId }) {
         stock: getPoultryFeedStock,
         list: getPoultryFeedUsage,
         create: createPoultryFeedUsage,
+        update: updatePoultryFeedUsage,
         remove: deletePoultryFeedUsage,
         payloadKey: "feedType",
         itemLabel: "Feed Type",
@@ -52,6 +55,7 @@ export default function UsagePanel({ kind, batchId }) {
         stock: getPoultryMedicineStock,
         list: getPoultryMedicineUsage,
         create: createPoultryMedicineUsage,
+        update: updatePoultryMedicineUsage,
         remove: deletePoultryMedicineUsage,
         payloadKey: "medicineName",
         itemLabel: "Medicine",
@@ -72,6 +76,8 @@ export default function UsagePanel({ kind, batchId }) {
     mode: "usage", // "usage" | "return"
   });
 
+  const [editing, setEditing] = useState(null);
+  const formRef = useRef(null);
   const isReturn = form.mode === "return";
 
   const load = useCallback(() => {
@@ -104,31 +110,67 @@ export default function UsagePanel({ kind, batchId }) {
   const amount = measured
     ? Math.round((parseFloat(form.exact) || 0) * 100) / 100
     : (parseInt(form.whole || 0, 10) || 0) + (isReturn ? 0 : Number(form.frac || 0));
-  const remaining = selectedStock ? Number(selectedStock.remaining) : 0;
-  const overStock = form.item && amount > remaining + 0.001;
+  const stockLeft = selectedStock ? Number(selectedStock.remaining) : 0;
+  const ownQty = editing && editing[itemKey] === form.item ? Number(editing.quantity) : 0;
+  const remaining = stockLeft + ownQty;
+  // Keeping (or lowering) an entry's own quantity never makes stock worse.
+  const overStock = form.item && amount > remaining + 0.001 && !(ownQty > 0 && amount <= ownQty + 0.001);
   const badWhole = measured && isReturn && wholeReturnOnly && amount % 1 !== 0;
   const unitByItem = Object.fromEntries(stock.map((s) => [s[itemKey], s.unit]));
 
   const setMode = (mode) => setForm((f) => ({ ...f, mode, frac: mode === "return" ? 0 : f.frac }));
+
+  const startEdit = (u) => {
+    const qty = Number(u.quantity) || 0;
+    const whole = Math.floor(qty + 0.0001);
+    const frac = Math.round((qty - whole) * 100) / 100;
+    setEditing(u);
+    setForm({
+      date: u.date,
+      item: u[itemKey],
+      whole: String(whole),
+      frac: [0.25, 0.5, 0.75].includes(frac) ? frac : 0,
+      exact: String(qty),
+      notes: u.notes || "",
+      mode: u.kind === "return" ? "return" : "usage",
+    });
+    formRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+
+  const cancelEdit = () => {
+    setEditing(null);
+    setForm((f) => ({ ...f, date: new Date().toISOString().split("T")[0], whole: "", frac: 0, exact: "", notes: "", mode: "usage" }));
+  };
   const setItem = (item) => setForm((f) => ({ ...f, item, whole: "", frac: 0, exact: "" }));
 
   const handleAdd = async () => {
     if (!form.item) return toast.error("Pick an item.");
     if (amount <= 0) return toast.error(`Enter an amount ${isReturn ? "to return" : "used"}.`);
-    if (amount > remaining + 0.001) return toast.error(`Only ${fmtAmt(remaining, unit)} left in stock.`);
+    if (overStock) return toast.error(`Only ${fmtAmt(remaining, unit)} available — stock can't go below zero.`);
     if (badWhole) return toast.error("Pieces can only be returned whole.");
     setSaving(true);
     try {
-      await api.create({
-        date: form.date,
-        batchId: parseInt(batchId, 10),
-        [api.payloadKey]: form.item,
-        kind: form.mode,
-        quantity: amount,
-        notes: form.notes || null,
-      });
-      toast.success(isReturn ? "Return recorded." : "Usage recorded.");
-      setForm((f) => ({ ...f, whole: "", frac: 0, exact: "", notes: "" }));
+      if (editing) {
+        await api.update(editing.id, {
+          date: form.date,
+          [api.payloadKey]: form.item,
+          quantity: amount,
+          notes: form.notes || null,
+        });
+        toast.success("Entry updated.");
+        cancelEdit();
+      } else {
+        await api.create({
+          date: form.date,
+          batchId: parseInt(batchId, 10),
+          [api.payloadKey]: form.item,
+          kind: form.mode,
+          quantity: amount,
+          notes: form.notes || null,
+        });
+        toast.success(isReturn ? "Return recorded." : "Usage recorded.");
+        setForm((f) => ({ ...f, whole: "", frac: 0, exact: "", notes: "" }));
+      }
       load();
     } catch (e) {
       toast.error(e?.message || "Failed to record.");
@@ -140,6 +182,7 @@ export default function UsagePanel({ kind, batchId }) {
   const handleDelete = async (id) => {
     try {
       await api.remove(id);
+      if (editing?.id === id) cancelEdit();
       load();
     } catch {
       toast.error("Failed to delete record.");
@@ -195,9 +238,14 @@ export default function UsagePanel({ kind, batchId }) {
       </div>
 
       {/* Add usage / return form */}
-      <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4">
+      <div ref={formRef} className={`bg-white rounded-xl border shadow-sm p-4 ${editing ? "border-blue-300 ring-2 ring-blue-100" : "border-gray-200"}`}>
+        {editing && (
+          <div className="flex items-center gap-2 mb-3 text-xs font-bold text-blue-700">
+            <Pencil size={13} /> Editing the {editing.kind === "return" ? "return" : "usage"} entry of {editing.date}
+          </div>
+        )}
         {/* Usage / Return toggle */}
-        <div className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-1 mb-3">
+        <div className={`inline-flex rounded-lg border border-gray-200 bg-gray-50 p-1 mb-3 ${editing ? "opacity-60 pointer-events-none" : ""}`}>
           {[
             { k: "usage", label: "Usage" },
             { k: "return", label: "Return" },
@@ -231,7 +279,11 @@ export default function UsagePanel({ kind, batchId }) {
             >
               <option value="">Select…</option>
               {stock.map((s) => (
-                <option key={s[itemKey]} value={s[itemKey]} disabled={Number(s.remaining) <= 0}>
+                <option
+                  key={s[itemKey]}
+                  value={s[itemKey]}
+                  disabled={Number(s.remaining) <= 0 && !(editing && editing[itemKey] === s[itemKey])}
+                >
                   {s[itemKey]} ({fmtAmt(s.remaining, s.unit)} left)
                 </option>
               ))}
@@ -295,21 +347,32 @@ export default function UsagePanel({ kind, batchId }) {
           <p className={`text-[11px] font-bold ${overStock || badWhole ? "text-red-600" : "text-gray-400"}`}>
             {form.item
               ? overStock
-                ? `Only ${fmtAmt(remaining, unit)} left in stock`
+                ? `Only ${fmtAmt(remaining, unit)} available — stock can't go below zero`
                 : badWhole
                   ? "Pieces can only be returned whole"
-                  : `${isReturn ? "Returning" : "Using"} ${fmtAmt(amount, unit)} · ${fmtAmt(remaining, unit)} in stock` +
+                  : `${isReturn ? "Returning" : "Using"} ${fmtAmt(amount, unit)} · ${fmtAmt(remaining, unit)} ${editing ? "available" : "in stock"}` +
                     (measured && amount > 0 ? ` → ${fmtAmt(remaining - amount, unit)} left after` : "")
               : "Pick an item to see stock"}
           </p>
-          <button
-            onClick={handleAdd}
-            disabled={saving || overStock || badWhole || !form.item || amount <= 0}
-            className={`flex items-center gap-1.5 px-4 py-2 text-white rounded-lg text-sm font-black shadow-sm disabled:opacity-50 disabled:cursor-not-allowed ${isReturn ? "bg-orange-500 hover:bg-orange-600" : "bg-green-600 hover:bg-green-700"}`}
-          >
-            {saving ? <Loader2 size={14} className="animate-spin" /> : isReturn ? <Undo2 size={14} /> : <Plus size={14} />}
-            {isReturn ? "Record Return" : "Record"}
-          </button>
+          <div className="flex items-center gap-2">
+            {editing && (
+              <button
+                onClick={cancelEdit}
+                disabled={saving}
+                className="flex items-center gap-1.5 px-3 py-2 text-gray-600 bg-white border border-gray-200 rounded-lg text-sm font-bold hover:bg-gray-50"
+              >
+                <X size={14} /> Cancel
+              </button>
+            )}
+            <button
+              onClick={handleAdd}
+              disabled={saving || overStock || badWhole || !form.item || amount <= 0}
+              className={`flex items-center gap-1.5 px-4 py-2 text-white rounded-lg text-sm font-black shadow-sm disabled:opacity-50 disabled:cursor-not-allowed ${editing ? "bg-blue-600 hover:bg-blue-700" : isReturn ? "bg-orange-500 hover:bg-orange-600" : "bg-green-600 hover:bg-green-700"}`}
+            >
+              {saving ? <Loader2 size={14} className="animate-spin" /> : editing ? <Check size={14} /> : isReturn ? <Undo2 size={14} /> : <Plus size={14} />}
+              {editing ? "Save Changes" : isReturn ? "Record Return" : "Record"}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -337,7 +400,7 @@ export default function UsagePanel({ kind, batchId }) {
                 usage.map((u) => {
                   const ret = u.kind === "return";
                   return (
-                    <tr key={u.id} className="border-t border-gray-50 hover:bg-gray-50/50">
+                    <tr key={u.id} className={`border-t border-gray-50 ${editing?.id === u.id ? "bg-blue-50/60" : "hover:bg-gray-50/50"}`}>
                       <td className="p-4 font-bold text-gray-900">
                         {u.date}
                         {u.day_count != null && (
@@ -353,13 +416,22 @@ export default function UsagePanel({ kind, batchId }) {
                       <td className={`p-4 text-right font-black ${ret ? "text-orange-700" : "text-gray-900"}`}>{fmtAmt(u.quantity, unitByItem[u[itemKey]])}</td>
                       <td className="p-4 text-gray-500">{u.notes || "—"}</td>
                       <td className="p-4 text-right">
-                        <button
-                          onClick={() => handleDelete(u.id)}
-                          className="text-gray-300 hover:text-red-600 transition-colors"
-                          title="Delete"
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                        <div className="inline-flex items-center gap-3">
+                          <button
+                            onClick={() => startEdit(u)}
+                            className="text-gray-300 hover:text-blue-600 transition-colors"
+                            title="Edit"
+                          >
+                            <Pencil size={15} />
+                          </button>
+                          <button
+                            onClick={() => handleDelete(u.id)}
+                            className="text-gray-300 hover:text-red-600 transition-colors"
+                            title="Delete"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );

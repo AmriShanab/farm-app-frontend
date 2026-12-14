@@ -185,8 +185,8 @@ export default function PoultryFeeds() {
       setData(data.map((item) => (item.id === editingId ? updatedFeed : item)));
       setEditingId(null);
       toast.success("Feed record updated successfully.");
-    } catch {
-      toast.error("Failed to update feed record.");
+    } catch (e) {
+      toast.error(e?.message || "Failed to update feed record.");
     } finally {
       setIsSaving(false);
     }
@@ -198,8 +198,8 @@ export default function PoultryFeeds() {
         await deletePoultryFeed(id);
         setData(data.filter((item) => item.id !== id));
         toast.success("Feed record deleted.");
-      } catch {
-        toast.error("Delete failed.");
+      } catch (e) {
+        toast.error(e?.message || "Delete failed.");
       }
     }
   };
